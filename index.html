@@ -102,6 +102,7 @@
 
             <!-- Chart -->
             <div class="my-4 p-4 rounded-lg" style="background-color: #111111;">
+                <div id="percentage-change" class="text-2xl font-bold text-center text-gray-300"></div>
                 <div id="chart-placeholder" class="h-80 flex items-center justify-center text-gray-500">
                     Nessun dato
                 </div>
@@ -152,6 +153,7 @@
         const subjectTitle = document.getElementById('subject-title');
         const chartElement = document.getElementById('grade-chart');
         const chartPlaceholder = document.getElementById('chart-placeholder');
+        const percentageChange = document.getElementById('percentage-change');
         const gradeInput = document.getElementById('grade-input');
         const addButton = document.getElementById('add-button');
         const removeButton = document.getElementById('remove-button');
@@ -241,15 +243,24 @@
                     out.push({ label, value });
                 }
             });
-            return out;
+
+            let percentage = 0;
+            if (out.length > 1) {
+                const last = out[out.length - 1].value;
+                const previous = out[out.length - 2].value;
+                percentage = ((last - previous) / previous) * 100;
+            }
+
+            return { points: out, percentage };
         }
 
         function updateChart() {
-            const filteredPoints = getFilteredPoints();
+            const { points: filteredPoints, percentage } = getFilteredPoints();
             
             if (filteredPoints.length === 0) {
                 chartPlaceholder.classList.remove('hidden');
                 chartElement.classList.add('hidden');
+                percentageChange.textContent = '';
                 if (chartInstance) {
                     chartInstance.destroy();
                     chartInstance = null;
@@ -260,6 +271,13 @@
             chartPlaceholder.classList.add('hidden');
             chartElement.classList.remove('hidden');
 
+            const lastValue = filteredPoints[filteredPoints.length - 1].value;
+            const color = lastValue >= 6 ? 'rgb(75, 192, 192)' : 'rgb(255, 99, 132)';
+            const backgroundColor = lastValue >= 6 ? 'rgba(75, 192, 192, 0.5)' : 'rgba(255, 99, 132, 0.5)';
+
+            percentageChange.textContent = `${percentage.toFixed(2)}%`;
+            percentageChange.style.color = percentage >= 0 ? 'rgb(75, 192, 192)' : 'rgb(255, 99, 132)';
+
             const labels = filteredPoints.map(p => p.label);
             const data = filteredPoints.map(p => p.value);
 
@@ -267,6 +285,9 @@
                 // Update existing chart
                 chartInstance.data.labels = labels;
                 chartInstance.data.datasets[0].data = data;
+                chartInstance.data.datasets[0].borderColor = color;
+                chartInstance.data.datasets[0].backgroundColor = backgroundColor;
+                chartInstance.data.datasets[0].pointBackgroundColor = color;
                 chartInstance.update();
             } else {
                 // Create new chart
@@ -278,11 +299,11 @@
                         datasets: [{
                             label: 'Voto',
                             data: data,
-                            borderColor: 'rgb(75, 192, 192)',
-                            backgroundColor: 'rgba(75, 192, 192, 0.5)',
+                            borderColor: color,
+                            backgroundColor: backgroundColor,
                             tension: 0.1,
                             pointRadius: 5,
-                            pointBackgroundColor: 'rgb(75, 192, 192)',
+                            pointBackgroundColor: color,
                         }]
                     },
                     options: {

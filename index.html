@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="it" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stocks Scuola</title>
+    
+    <!-- 1. Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 2. Chart.js for the grade chart -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- 3. Custom Styles (replicating SwiftUI) -->
+    <style>
+        /* Base dark theme from your app */
+        body {
+            background-color: #212121; /* 33/255 */
+            color: #b1b1b1; /* 177/255 */
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        /* Replicating PrimaryButtonStyle */
+        .btn-primary {
+            font-size: 16px; /* Reduced from 20 for web */
+            font-weight: 500;
+            padding: 10px 18px;
+            width: 100%; /* Made full-width for better mobile layout */
+            background-color: #141414; /* 0.08, 0.08, 0.08 */
+            color: #807c7c; /* 128/255, 124/255, 124/255 */
+            border-radius: 10px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.25);
+            transition: all 0.1s ease-in-out;
+        }
+
+        .btn-primary:hover {
+            opacity: 0.9;
+        }
+
+        .btn-primary:active {
+            transform: scale(0.98);
+            box-shadow: none;
+        }
+        
+        /* Replicating Subject Link Style */
+        .btn-subject {
+            font-size: 20px;
+            font-weight: 500;
+            color: #b1b1b1;
+            width: 100%;
+            padding: 12px 0;
+            background-color: #141414;
+            border-radius: 10px;
+            transition: background-color 0.1s ease;
+        }
+        
+        .btn-subject:hover {
+            background-color: #2a2a2a;
+        }
+
+        /* Custom input style */
+        .input-dark {
+            background-color: rgba(230, 230, 230, 0.03); /* systemGray6 equivalent */
+            border: 1px solid #3a3a3a;
+            color: white;
+            border-radius: 8px;
+            padding: 10px;
+        }
+        .input-dark::placeholder {
+            color: #6b6b6b;
+        }
+    </style>
+</head>
+<body class="h-full antialiased">
+
+    <div class="flex flex-col h-full max-w-lg mx-auto p-4">
+
+        <!-- ======================================== -->
+        <!-- Main View (ContentView.swift)            -->
+        <!-- ======================================== -->
+        <div id="main-view" class="w-full">
+            <h1 class="text-3xl font-bold text-center text-gray-300 pt-8 pb-6">
+                Stocks Scuola
+            </h1>
+            
+            <div class="space-y-4 px-2">
+                <!-- Subject list will be injected here by JS -->
+                <div id="subject-list" class="space-y-4"></div>
+            </div>
+        </div>
+
+        <!-- ======================================== -->
+        <!-- Subject View (SubjectView.swift)         -->
+        <!-- ======================================== -->
+        <div id="subject-view" class="w-full h-full flex-col hidden">
+            <!-- Header -->
+            <div class="flex items-center justify-between p-2">
+                <button id="back-button" class="text-blue-400 hover:text-blue-300">&larr; Indietro</button>
+                <h2 id="subject-title" class="text-xl font-bold text-gray-300"></h2>
+                <div class="w-16"></div> <!-- Spacer -->
+            </div>
+
+            <!-- Chart -->
+            <div class="my-4 p-4 rounded-lg" style="background-color: #111111;">
+                <div id="chart-placeholder" class="h-80 flex items-center justify-center text-gray-500">
+                    Nessun dato
+                </div>
+                <canvas id="grade-chart" class="hidden" height="320"></canvas>
+            </div>
+            
+            <!-- Input + Add Button -->
+            <div class="flex gap-3 px-2">
+                <input type="text" id="grade-input" inputmode="decimal" placeholder="Voto (es. 6 o 7.5)" class="input-dark w-full flex-1">
+                <button id="add-button" class="btn-primary flex-shrink-0" style="width: auto;">Aggiungi</button>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="grid grid-cols-2 gap-3 mt-4 px-2">
+                <button id="remove-button" class="btn-primary">Rimuovi ultimo</button>
+                <button id="compute-button" class="btn-primary">Voto per avere 6</button>
+            </div>
+
+            <!-- Messages -->
+            <div class="mt-4 text-center px-2">
+                <p id="result-text" class="text-white text-lg"></p>
+                <p id="error-text" class="text-red-500 mt-1"></p>
+            </div>
+            
+            <div class="flex-grow"></div> <!-- Spacer -->
+        </div>
+
+    </div>
+
+    <!-- ======================================== -->
+    <!-- JavaScript (All App Logic)               -->
+    <!-- ======================================== -->
+    <script>
+        // --- Globals & Constants (from Models.swift) ---
+        const subjects = ["Matematica","Italiano","Inglese","Fisica","Storia","Scienze","Arte","Educazione Fisica","Latino"];
+        const masterLabels = Array.from({ length: 20 }, (_, i) => `${i + 1}°`);
+        const emptyValues = () => Array(masterLabels.length).fill(null);
+        
+        let currentSubject = null;
+        let currentValues = emptyValues();
+        let chartInstance = null;
+
+        // --- DOM Elements ---
+        const mainView = document.getElementById('main-view');
+        const subjectView = document.getElementById('subject-view');
+        const subjectList = document.getElementById('subject-list');
+        const backButton = document.getElementById('back-button');
+        const subjectTitle = document.getElementById('subject-title');
+        const chartElement = document.getElementById('grade-chart');
+        const chartPlaceholder = document.getElementById('chart-placeholder');
+        const gradeInput = document.getElementById('grade-input');
+        const addButton = document.getElementById('add-button');
+        const removeButton = document.getElementById('remove-button');
+        const computeButton = document.getElementById('compute-button');
+        const resultText = document.getElementById('result-text');
+        const errorText = document.getElementById('error-text');
+
+        // --- Navigation ---
+        function showMainView() {
+            mainView.classList.remove('hidden');
+            subjectView.classList.add('hidden');
+            currentSubject = null;
+            if (chartInstance) {
+                chartInstance.destroy();
+                chartInstance = null;
+            }
+        }
+
+        function showSubjectView(subject) {
+            currentSubject = subject;
+            mainView.classList.add('hidden');
+            subjectView.classList.remove('hidden');
+            subjectView.classList.add('flex'); // Show as flex column
+            subjectTitle.textContent = subject;
+            
+            // Clear inputs and messages
+            gradeInput.value = '';
+            clearMessages();
+            
+            // Load data and update UI
+            loadValues();
+            if (currentValues.every(v => v === null)) {
+                // Example starting value if no data
+                currentValues[0] = 7;
+                saveValues();
+            }
+            updateChart();
+        }
+
+        // --- Persistence (replaces UserDefaults) ---
+        function getUserDefaultsKey() {
+            return `grades_${currentSubject}`;
+        }
+
+        function saveValues() {
+            if (!currentSubject) return;
+            try {
+                const json = JSON.stringify(currentValues);
+                localStorage.setItem(getUserDefaultsKey(), json);
+            } catch (e) {
+                console.error("Failed to save grades:", e);
+            }
+        }
+
+        function loadValues() {
+            if (!currentSubject) return;
+            try {
+                const json = localStorage.getItem(getUserDefaultsKey());
+                if (!json) {
+                    currentValues = emptyValues();
+                    return;
+                }
+                const decoded = JSON.parse(json);
+                
+                // Ensure array has the correct length (from your Swift logic)
+                if (decoded.length === masterLabels.length) {
+                    currentValues = decoded;
+                } else if (decoded.length < masterLabels.length) {
+                    currentValues = decoded.concat(Array(masterLabels.length - decoded.length).fill(null));
+                } else {
+                    currentValues = decoded.slice(0, masterLabels.length);
+                }
+            } catch (e) {
+                console.error("Failed to load grades:", e);
+                currentValues = emptyValues();
+            }
+        }
+
+        // --- Chart Logic ---
+        function getFilteredPoints() {
+            const out = [];
+            masterLabels.forEach((label, i) => {
+                const raw = currentValues[i];
+                if (raw !== null) {
+                    // Clamp display value to 1-10
+                    const value = Math.min(Math.max(raw, 1.0), 10.0);
+                    out.push({ label, value });
+                }
+            });
+            return out;
+        }
+
+        function updateChart() {
+            const filteredPoints = getFilteredPoints();
+            
+            if (filteredPoints.length === 0) {
+                chartPlaceholder.classList.remove('hidden');
+                chartElement.classList.add('hidden');
+                if (chartInstance) {
+                    chartInstance.destroy();
+                    chartInstance = null;
+                }
+                return;
+            }
+            
+            chartPlaceholder.classList.add('hidden');
+            chartElement.classList.remove('hidden');
+
+            const labels = filteredPoints.map(p => p.label);
+            const data = filteredPoints.map(p => p.value);
+
+            if (chartInstance) {
+                // Update existing chart
+                chartInstance.data.labels = labels;
+                chartInstance.data.datasets[0].data = data;
+                chartInstance.update();
+            } else {
+                // Create new chart
+                const ctx = chartElement.getContext('2d');
+                chartInstance = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: 'Voto',
+                            data: data,
+                            borderColor: 'rgb(75, 192, 192)',
+                            backgroundColor: 'rgba(75, 192, 192, 0.5)',
+                            tension: 0.1,
+                            pointRadius: 5,
+                            pointBackgroundColor: 'rgb(75, 192, 192)',
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            y: {
+                                min: 1,
+                                max: 10,
+                                ticks: { color: '#9ca3af' },
+                                grid: { color: 'rgba(255, 255, 255, 0.1)' }
+                            },
+                            x: {
+                                ticks: { color: '#9ca3af' },
+                                grid: { display: false }
+                            }
+                        },
+                        plugins: {
+                            legend: {
+                                display: false
+                            }
+                        }
+                    }
+                });
+            }
+        }
+
+        // --- Action Logic (from SubjectView.swift) ---
+        function clearMessages() {
+            resultText.textContent = '';
+            errorText.textContent = '';
+        }
+
+        function addLast() {
+            clearMessages();
+            const text = gradeInput.value.trim().replace(',', '.');
+            if (!text) {
+                errorText.textContent = "Inserisci un voto.";
+                return;
+            }
+            
+            const num = parseFloat(text);
+            if (isNaN(num)) {
+                errorText.textContent = "Valore non valido.";
+                return;
+            }
+            
+            // Clamp to 1-10
+            const v = Math.min(Math.max(num, 1.0), 10.0);
+
+            // Find last non-nil index
+            const lastIndex = currentValues.map((v, i) => v !== null ? i : -1).reduce((a, b) => Math.max(a, b), -1);
+
+            if (lastIndex === -1) {
+                // No values yet, put at index 0
+                currentValues[0] = v;
+            } else {
+                const next = lastIndex + 1;
+                if (next < currentValues.length) {
+                    currentValues[next] = v;
+                } else {
+                    errorText.textContent = "Array pieno — non è possibile aggiungere.";
+                    return;
+                }
+            }
+            
+            // Success
+            gradeInput.value = '';
+            saveValues();
+            updateChart();
+        }
+
+        function removeLast() {
+            clearMessages();
+            const lastIndex = currentValues.map((v, i) => v !== null ? i : -1).reduce((a, b) => Math.max(a, b), -1);
+
+            if (lastIndex !== -1) {
+                currentValues[lastIndex] = null;
+                saveValues();
+                updateChart();
+            } else {
+                errorText.textContent = "Nessun voto da rimuovere.";
+            }
+        }
+
+        function computeNeeded() {
+            clearMessages();
+            const numeric = currentValues.filter(v => v !== null);
+            const n = numeric.length;
+            const sum = numeric.reduce((a, b) => a + b, 0.0);
+            
+            // x = (6 * (n + 1)) - sum
+            const x = 6.0 * (n + 1) - sum;
+
+            if (isNaN(x) || !isFinite(x)) {
+                resultText.textContent = "Impossibile calcolare";
+            } else {
+                // Format to 2 decimal places if needed
+                resultText.textContent = `Voto: ${Number.isInteger(x) ? x : x.toFixed(2)}`;
+            }
+        }
+        
+        // --- Initialization ---
+        document.addEventListener('DOMContentLoaded', () => {
+            // Populate subject list
+            subjects.forEach(subject => {
+                const button = document.createElement('button');
+                button.textContent = subject;
+                button.className = 'btn-subject text-center';
+                button.onclick = () => showSubjectView(subject);
+                subjectList.appendChild(button);
+            });
+
+            // Add event listeners
+            backButton.addEventListener('click', showMainView);
+            addButton.addEventListener('click', addLast);
+            removeButton.addEventListener('click', removeLast);
+            computeButton.addEventListener('click', computeNeeded);
+            
+            // Allow pressing Enter to add grade
+            gradeInput.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') {
+                    addLast();
+                }
+            });
+        });
+
+    </script>
+</body>
+</html>
